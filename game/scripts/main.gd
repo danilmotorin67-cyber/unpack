@@ -195,17 +195,24 @@ func load_level(index: int, restore := false) -> void:
 
 
 func _start_intro() -> void:
+	_start_dialog(preload("res://scripts/intro.gd").LINES, func():
+		intro_done = true
+		save.data["intro_done"] = true
+		_save_state()
+		_show_title())
+
+
+# Монолог с портретом; on_done вызывается, когда последняя реплика пролистана.
+func _start_dialog(lines: Array, on_done: Callable) -> void:
+	hint.text = ""
 	dialog = Dialog.new()
-	dialog.lines = preload("res://scripts/intro.gd").LINES
+	dialog.lines = lines
 	dialog.sfx = sfx
 	dialog.z_index = Z_UI
 	add_child(dialog)
 	dialog.finished.connect(func():
 		dialog = null
-		intro_done = true
-		save.data["intro_done"] = true
-		_save_state()
-		_show_title())
+		on_done.call())
 
 
 # ------------------------------------------------------------------ сборка
@@ -870,16 +877,25 @@ func _finish() -> void:
 		hovered.set_outline(false)
 		hovered = null
 	sfx.play("complete", 0.0, 0.0)
-	var last := level_index == LEVELS.size() - 1
-	if last:
-		banner = _make_banner("ВСЁ РАСПАКОВАНО!", "СПАСИБО ЗА ИГРУ   ESC - МЕНЮ")
-	else:
-		banner = _make_banner(data["done_text"], "НАЖМИ, ЧТОБЫ ПРОДОЛЖИТЬ")
+	if level_index == LEVELS.size() - 1:
+		# после последней комнаты — финальный монолог, потом итоговый экран
+		var t := create_tween()
+		t.tween_interval(1.4)
+		t.tween_callback(func():
+			_start_dialog(preload("res://scripts/outro.gd").LINES, _show_final_banner))
+		return
+	banner = _make_banner(data["done_text"], "НАЖМИ, ЧТОБЫ ПРОДОЛЖИТЬ")
 	banner.modulate.a = 0.0
 	var t := create_tween()
 	t.tween_interval(0.5)
 	t.tween_property(banner, "modulate:a", 1.0, 0.4)
-	t.tween_callback(func(): waiting_next = not last)
+	t.tween_callback(func(): waiting_next = true)
+
+
+func _show_final_banner() -> void:
+	banner = _make_banner("ВСЁ РАСПАКОВАНО!", "СПАСИБО ЗА ИГРУ   ESC - МЕНЮ")
+	banner.modulate.a = 0.0
+	create_tween().tween_property(banner, "modulate:a", 1.0, 0.6)
 
 
 func _next_level() -> void:

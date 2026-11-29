@@ -50,6 +50,14 @@ func _ready() -> void:
 		if failed:
 			get_tree().quit(1)
 			return
+	# финальный монолог после последней комнаты
+	await skip_intro("6_outro", 2.0)
+	if main.banner == null or not is_instance_valid(main.banner):
+		fail("нет итогового экрана после финального монолога")
+	else:
+		await wait(0.8)
+		await snap("6_final")
+		print("outro OK")
 	await check_pause_menu()
 	if failed:
 		get_tree().quit(1)
@@ -125,8 +133,8 @@ func check_save_restore() -> void:
 
 
 # Приветственный диалог: снимок и пролистывание кликами.
-func skip_intro() -> void:
-	await wait(1.2)
+func skip_intro(prefix := "0_intro", first_wait := 1.2) -> void:
+	await wait(first_wait)
 	if main.dialog == null:
 		return
 	var shot := 0
@@ -134,7 +142,7 @@ func skip_intro() -> void:
 		await wait(0.9)
 		if main.dialog == null:
 			break
-		await snap("0_intro_%d" % shot)
+		await snap("%s_%d" % [prefix, shot])
 		shot += 1
 		await click(Vector2(400, 300))
 		await click(Vector2(400, 300))
