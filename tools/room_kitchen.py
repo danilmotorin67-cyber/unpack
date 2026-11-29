@@ -204,7 +204,6 @@ def prims():
     p.append(box(114, 2, 29, 140, 27, 31, M_SHELF_IN))
     p.append(box(114, 2, 53, 140, 27, 55, M_SHELF_IN))
     # шторы на окне
-    p += curtain(44, 92, 50, 80, M_CURTAIN)
     # рейлинг под полкой: половник, лопатка, венчик
     p.append(box(32, 0.4, 61.5, 92, 1.4, 62.5, M_METAL))
     p.append(box(40, 0.8, 52, 40.8, 1.8, 61.5, M_METAL))
@@ -250,3 +249,5 @@ ZONES = [
     {"id": "fridge_1", "tag": "fridge", "x0": 116, "y0": 4, "x1": 138, "y1": 26, "z": 31, "max_h": 20, "container": "fridge"},
     {"id": "fridge_2", "tag": "fridge", "x0": 116, "y0": 4, "x1": 138, "y1": 26, "z": 55, "max_h": 20, "container": "fridge"},
 ]
+
+ANIMS = [curtain_anim(44, 92, 50, 80, M_CURTAIN)]

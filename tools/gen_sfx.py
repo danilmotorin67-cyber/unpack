@@ -142,51 +142,89 @@ def epiano(freq, dur, vel=1.0):
     return s * env(dur, 0.006, 0.9) * vel
 
 
-def music():
-    bpm = 72
+def musicbox(freq, dur, vel=1.0):
+    """Музыкальная шкатулка: звонкий тон с негармоничными призвуками."""
+    x = t(dur)
+    s = np.sin(2 * np.pi * freq * x) + 0.35 * np.sin(2 * np.pi * freq * 3.98 * x) * np.exp(-x / 0.12)
+    s += 0.18 * np.sin(2 * np.pi * freq * 2.0 * x) * np.exp(-x / 0.25)
+    return s * env(dur, 0.002, 0.45) * vel
+
+
+def compose(name, chords, bpm, pattern, voice=epiano, octave=12, bass=True, melody=True, pad=0.05, peak=0.32):
+    """Петля: бас, пэд, арпеджио по восьмым и редкая мелодия сверху."""
     beat = 60 / bpm
-    bars = 8
+    bars = 2 * len(chords)
     total = int(bars * 4 * beat * SR)
     out = np.zeros(total + SR * 4)
-    # Fmaj7 — Em7 — Dm7 — Cmaj7 (по два такта), спокойная прогрессия
-    chords = [
-        [53, 57, 60, 64], [52, 55, 59, 62], [50, 53, 57, 60], [48, 52, 55, 59],
-    ]
-    pattern = [0, 2, 1, 3, 2, 1, 3, 2]  # порядок нот арпеджио по восьмым
     for bar in range(bars):
-        ch = chords[(bar // 2) % 4]
-        start_bar = bar * 4 * beat
-        # бас
-        b = epiano(note_hz(ch[0] - 12), 3.6, 0.55)
-        i0 = int(start_bar * SR)
-        out[i0:i0 + len(b)] += b
-        # пэд
-        pad = sum(np.sin(2 * np.pi * note_hz(n) * t(4 * beat)) for n in ch) * 0.05
-        pad *= np.minimum(t(4 * beat) / 0.6, 1) * np.minimum((4 * beat - t(4 * beat)) / 0.6, 1)
-        out[i0:i0 + len(pad)] += pad
-        # арпеджио на октаву выше, с лёгкими вариациями
+        ch = chords[(bar // 2) % len(chords)]
+        start = bar * 4 * beat
+        i0 = int(start * SR)
+        if bass:
+            b = epiano(note_hz(ch[0] - 12), 3.6, 0.55)
+            out[i0:i0 + len(b)] += b
+        if pad:
+            tt = t(4 * beat)
+            pd = sum(np.sin(2 * np.pi * note_hz(n) * tt) for n in ch) * pad
+            pd *= np.minimum(tt / 0.6, 1) * np.minimum((4 * beat - tt) / 0.6, 1)
+            out[i0:i0 + len(pd)] += pd
         for k, idx in enumerate(pattern):
-            if bar % 2 == 1 and k in (5, 7):
+            if idx is None or (bar % 2 == 1 and k in (5, 7)):
                 continue
-            n = ch[idx] + 12
+            n = ch[idx % len(ch)] + octave + (12 if idx >= len(ch) else 0)
             vel = 0.32 if k % 2 == 0 else 0.22
-            s = epiano(note_hz(n), 1.6, vel)
-            j = int((start_bar + k * beat / 2) * SR)
-            out[j:j + len(s)] += s
-        # мелодия: редкие ноты сверху
-        if bar % 2 == 0:
-            m = epiano(note_hz(ch[3] + 24), 2.5, 0.16)
-            j = int((start_bar + 2.5 * beat) * SR)
+            snd = voice(note_hz(n), 1.6, vel)
+            j = int((start + k * beat / 2) * SR)
+            out[j:j + len(snd)] += snd
+        if melody and bar % 2 == 0:
+            m = voice(note_hz(ch[-1] + octave + 12), 2.5, 0.16)
+            j = int((start + 2.5 * beat) * SR)
             out[j:j + len(m)] += m
-    # хвосты нот переносим в начало — петля без шва
     loop = out[:total].copy()
     tail = out[total:]
     loop[: len(tail)] += tail
     loop = lowpass(loop, 3)
-    save("music", loop, 0.32)
+    save(name, loop, peak)
+
+
+def music():
+    # кухня и ванная: спокойная прогрессия Fmaj7 — Em7 — Dm7 — Cmaj7
+    compose("music", [[53, 57, 60, 64], [52, 55, 59, 62], [50, 53, 57, 60], [48, 52, 55, 59]], 72,
+            [0, 2, 1, 3, 2, 1, 3, 2])
+    # спальня и гостиная: «вечер» — медленнее, ниже, мягче
+    compose("music_evening", [[45, 52, 55, 60], [41, 48, 52, 57], [48, 52, 55, 59], [43, 50, 55, 59]], 62,
+            [0, None, 2, 1, None, 3, 2, None], octave=12, pad=0.07, peak=0.28)
+    # детская: «игра» — музыкальная шкатулка, бодрее
+    compose("music_play", [[48, 52, 55, 60], [43, 47, 50, 55], [45, 48, 52, 57], [41, 45, 48, 53]], 88,
+            [0, 2, 4, 2, 1, 3, 4, 3], voice=musicbox, octave=24, bass=True, pad=0.03, peak=0.3)
+
+
+def special():
+    """Особые звуки отдельных вещей."""
+    # писк резиновой игрушки: скольжение тона вверх-вниз
+    x = t(0.22)
+    f = 900 + 700 * np.sin(np.pi * x / 0.22)
+    sq = np.sin(2 * np.pi * np.cumsum(f) / SR) * env(0.22, 0.01, 0.12)
+    save("squeak", mix(sq, 0.3 * np.sign(sq) * env(0.22, 0.01, 0.08)), 0.4)
+    # мяч: три отскока, всё тише и чаще
+    save("bounce", mix(thud(120, 0.14), delay(thud(130, 0.12) * 0.6, 0.22), delay(thud(140, 0.1) * 0.35, 0.37)), 0.6)
+    # барабан: удар с призвуком мембраны
+    save("drum", mix(thud(85, 0.35), lowpass(noise(0.12), 4) * env(0.12, 0.001, 0.04) * 0.5, tone([180, 260], 0.3, 0.08, [0.3, 0.15])), 0.65)
+    # робот: два «бипа»
+    save("beep", mix(tone([880], 0.08, 0.05, [1], 0.003), delay(tone([1320], 0.1, 0.06, [1], 0.003), 0.11)), 0.35)
+    # будильник: короткий звонок
+    bells = mix(*[delay(tone([1760, 2637], 0.07, 0.025, [1, 0.5], 0.001), i * 0.055) for i in range(6)])
+    save("bell", bells, 0.35)
+    # страницы: шелест
+    save("page", mix(highpass(noise(0.18), 2) * env(0.18, 0.02, 0.05), delay(highpass(noise(0.1), 2) * env(0.1, 0.01, 0.03) * 0.6, 0.12)), 0.4)
+    # мелки/карандаши: перестук
+    save("rattle", mix(*[delay(click(0.008, 1) * (0.8 - i * 0.12), i * 0.035 + (i % 2) * 0.01) for i in range(6)]), 0.45)
+    # ночник: переливчатый звон
+    save("chime", mix(*[delay(tone([f, f * 2.01], 0.9, 0.3, [1, 0.25], 0.003), i * 0.09) for i, f in enumerate((1318.5, 1568, 2093))]), 0.35)
 
 
 if __name__ == "__main__":
     sfx()
+    special()
     music()
     print("ok")

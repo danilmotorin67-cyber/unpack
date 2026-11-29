@@ -1,5 +1,5 @@
-# Главная сцена: строит изометрическую комнату, обрабатывает мышь,
-# раскладывает предметы по поверхностям и проверяет, всё ли на месте.
+# Главная сцена: меню, сохранение, изометрическая комната, мышь (левая —
+# брать/ставить, правая — поворачивать), стопки, проверка «всё ли на месте».
 extends Node2D
 
 const LEVELS := [
@@ -27,6 +27,8 @@ const Z_CURSOR := 3000
 const SNAP_TOLERANCE := 3.0  # насколько можно промахнуться мимо края поверхности (мировые ед.)
 const MAX_NUDGE := 12        # насколько можно сдвинуть вещь, чтобы не перекрыть соседей
 const GAP := 0.5             # минимальный зазор между вещами
+# над какими вещами идёт пар и на каких поверхностях
+const STEAMY := {"kettle": ["stove"], "teapot": ["table"]}
 
 var level_index := 0
 var data: Dictionary
@@ -51,21 +53,121 @@ var world: Node2D           # всё, что относится к текуще�
 var dialog: Dialog = null   # приветственный монолог (перед первой комнатой)
 var intro_done := false
 var sfx: Sfx
+var menu: Menu = null
+var save: SaveGame
+var save_path := "user://save.json"
+var _anims: Array = []      # [Sprite2D, кадры, fps]
 var _nudges: Array[Vector2] = []
 
 
 func _ready() -> void:
 	randomize()
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+	get_tree().auto_accept_quit = false
 	_prepare_nudges()
 	sfx = Sfx.new()
 	add_child(sfx)
+	save = SaveGame.new(save_path)
+	intro_done = save.data["intro_done"]
+	_apply_settings(save.data["settings"])
 	_build_ui()
-	load_level(0)
+	# за меню видна комната, на которой остановились
+	load_level(clampi(int(save.data["level"]), 0, LEVELS.size() - 1), true)
+	open_menu(false)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_save_state()
+		get_tree().quit()
+
+
+# ------------------------------------------------------------------ меню
+
+func open_menu(paused: bool) -> void:
+	if menu:
+		menu.queue_free()
+	menu = Menu.new()
+	menu.z_index = Z_UI + 100
+	menu.sfx = sfx
+	menu.in_game = paused
+	menu.has_progress = save.data["has_progress"]
+	menu.max_level = int(save.data["max_level"])
+	menu.settings = save.data["settings"].duplicate()
+	for L in LEVELS:
+		menu.room_names.append(L.DATA["title"])
+	menu.action.connect(_on_menu)
+	add_child(menu)
+	menu.show_screen("pause" if paused else "main")
+	if not paused:
+		sfx.play_music("music")
+	hint.visible = false
+
+
+func close_menu() -> void:
+	if menu:
+		menu.queue_free()
+		menu = null
+	hint.visible = true
+
+
+func _on_menu(name: String, arg: Variant) -> void:
+	match name:
+		"continue":
+			close_menu()
+			_begin_play()
+		"new":
+			save.reset_progress()
+			intro_done = false
+			close_menu()
+			load_level(0)
+			_begin_play()
+		"room":
+			close_menu()
+			start_level(int(arg))
+		"resume":
+			close_menu()
+		"to_main":
+			_save_state()
+			open_menu(false)
+		"quit":
+			_save_state()
+			get_tree().quit()
+		"settings":
+			save.data["settings"] = arg.duplicate()
+			_apply_settings(save.data["settings"])
+			save.save_file()
+
+
+func _apply_settings(st: Dictionary) -> void:
+	sfx.music_volume = st["music"]
+	sfx.sfx_volume = st["sfx"]
+	sfx.apply_volumes()
+	var want := DisplayServer.WINDOW_MODE_FULLSCREEN if st["fullscreen"] else DisplayServer.WINDOW_MODE_WINDOWED
+	if DisplayServer.get_name() != "headless" and DisplayServer.window_get_mode() != want:
+		DisplayServer.window_set_mode(want)
+
+
+# Начать играть в комнату (с её сохранённой расстановкой, если она текущая).
+func start_level(index: int) -> void:
+	load_level(index, index == int(save.data["level"]))
+	_begin_play()
+
+
+func _begin_play() -> void:
+	save.data["has_progress"] = true
+	save.data["level"] = level_index
+	_save_state()
+	sfx.play_music(data.get("music", "music"))
+	if level_index == 0 and not intro_done:
+		_start_intro()
+	else:
+		_show_title()
 
 
 # Сбрасывает состояние и строит уровень с номером index (с нуля).
-func load_level(index: int) -> void:
+# restore — восстановить сохранённую расстановку этой комнаты.
+func load_level(index: int, restore := false) -> void:
 	level_index = index
 	data = LEVELS[index].DATA
 	zones = Art.ROOMS[data["room"]]["zones"]
@@ -86,11 +188,10 @@ func load_level(index: int) -> void:
 	first_item_taken = false
 	first_item_placed = false
 	hint.text = ""
+	_anims.clear()
 	_build_level()
-	if index == 0 and not intro_done:
-		_start_intro()
-	else:
-		_show_title()
+	if restore:
+		_restore_state()
 
 
 func _start_intro() -> void:
@@ -102,6 +203,8 @@ func _start_intro() -> void:
 	dialog.finished.connect(func():
 		dialog = null
 		intro_done = true
+		save.data["intro_done"] = true
+		_save_state()
 		_show_title())
 
 
@@ -114,6 +217,18 @@ func _build_level() -> void:
 	bg.centered = false
 	bg.z_index = Z_BG
 	world.add_child(bg)
+
+	for a in room.get("anims", []):
+		var sp := Sprite2D.new()
+		sp.centered = false
+		sp.position = a["pos"]
+		sp.z_index = Z_WORLD + int(a["depth"])
+		var frames: Array = []
+		for f in a["frames"]:
+			frames.append(load(f))
+		sp.texture = frames[0]
+		world.add_child(sp)
+		_anims.append([sp, frames, float(a["fps"])])
 
 	for id in room["doors"]:
 		var s := PixelSprite.new()
@@ -138,14 +253,19 @@ func _build_level() -> void:
 			it.id = id
 			it.allowed = item_defs[id]["allowed"]
 			it.snd = item_defs[id].get("snd", "wood")
-			it.foot = info["foot"]
+			it.stack = item_defs[id].get("stack", "")
 			it.height = info["h"]
 			if info.get("wall", false):
+				it.foot = info["foot"]
 				it.setup_wall(
 					load("res://assets/sprites/item_%s_l.png" % id), info["anchor_l"],
 					load("res://assets/sprites/item_%s_r.png" % id), info["anchor_r"])
 			else:
-				it.set_tex(load("res://assets/sprites/item_%s.png" % id), info["anchor"])
+				var rots: Array = []
+				for r in 4:
+					var e: Dictionary = info["rots"][r]
+					rots.append([load("res://assets/sprites/item_%s_%d.png" % [id, r]), e["anchor"], e["foot"]])
+				it.setup_rots(rots)
 			it.visible = false
 			world.add_child(it)
 			items.append(it)
@@ -222,27 +342,45 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_ESCAPE:
-				get_tree().quit()
+				if menu:
+					menu.back()
+				elif not dragging:
+					_save_state()
+					open_menu(true)
 			KEY_F11:
-				var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
-				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
+				save.data["settings"]["fullscreen"] = not save.data["settings"]["fullscreen"]
+				_apply_settings(save.data["settings"])
+				save.save_file()
+				if menu:
+					menu.settings = save.data["settings"].duplicate()
+					menu.show_screen(menu.screen)
 			KEY_M:
 				sfx.toggle_music()
 			KEY_R:
-				if level_done:
+				if level_done and menu == null:
 					load_level(level_index)
+					_begin_play()
 			KEY_SPACE, KEY_ENTER:
-				if dialog:
+				if menu:
+					pass
+				elif dialog:
 					dialog.next()
 				elif waiting_next:
 					_next_level()
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		var mp := get_global_mouse_position().floor()
+		if menu:
+			if event.pressed:
+				menu.click(mp)
+			return
 		if event.pressed:
 			_press(mp)
 		elif dragging:
 			_drop(dragging)
 			dragging = null
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+		if menu == null and dialog == null and not level_done:
+			_rotate_at(get_global_mouse_position().floor())
 
 
 func _press(mp: Vector2) -> void:
@@ -268,6 +406,18 @@ func _press(mp: Vector2) -> void:
 func _process(_delta: float) -> void:
 	var mp := get_global_mouse_position().floor()
 	cursor.position = mp
+	var now := Time.get_ticks_msec() / 1000.0
+	for a in _anims:
+		var frames: Array = a[1]
+		a[0].texture = frames[int(now * a[2]) % frames.size()]
+	for it in items:
+		var tags: Array = STEAMY.get(it.id, [])
+		it.update_steam(not tags.is_empty() and it.state == Item.State.PLACED and tags.has(it.zone.get("tag", "")) and not _hidden_in_container(it))
+	if menu:
+		menu.hover(mp)
+		cursor.texture = CURSOR_HAND if menu.hovering() else CURSOR_ARROW
+		cursor.offset = Vector2(-4, -1) if menu.hovering() else Vector2.ZERO
+		return
 	if dragging:
 		dragging.position = (mp + drag_offset).round()
 		_update_drag_side(dragging)
@@ -330,6 +480,7 @@ func _click_box(box: Box) -> void:
 	if not box.opened:
 		box.open()
 		sfx.play("box_open")
+		_save_state()
 		return
 	if box.loose_item:
 		box.shake()
@@ -339,6 +490,7 @@ func _click_box(box: Box) -> void:
 		box.fold_away()
 		sfx.play("box_fold")
 		hovered = null
+		_save_state()
 		return
 	var it: Item = _find_item(box.contents.pop_back())
 	it.visible = true
@@ -386,6 +538,7 @@ func _toggle_container(id: String) -> void:
 	containers[id]["open"] = not containers[id]["open"]
 	_apply_container(id)
 	sfx.play("door_open" if containers[id]["open"] else "door_close")
+	_save_state()
 	var s: PixelSprite = containers[id]["sprite"]
 	s.set_outline(false)
 	s.squash(0.05, 0.12)
@@ -395,7 +548,13 @@ func _toggle_container(id: String) -> void:
 # ------------------------------------------------------------------ перетаскивание
 
 func _start_drag(it: Item, mp: Vector2) -> void:
+	if _has_on_top(it):
+		# сначала нужно снять то, что стоит сверху
+		it.squash(0.12, 0.15)
+		sfx.play("bump", -4.0)
+		return
 	dragging = it
+	it.home_rot = it.rot
 	it.stop_tween()
 	it.scale = Vector2.ONE
 	if it.state == Item.State.PLACED:
@@ -406,6 +565,7 @@ func _start_drag(it: Item, mp: Vector2) -> void:
 		it.home_side = it.wall_side
 	it.state = Item.State.DRAGGED
 	it.zone = {}
+	it.refresh_shadow()
 	it.z_index = Z_DRAG
 	it.set_outline(false)
 	drag_offset = it.position - mp
@@ -441,7 +601,7 @@ func _drop(it: Item) -> void:
 	_check_level()
 
 
-func _place(it: Item, z: Dictionary, zpos: Vector2) -> void:
+func _place(it: Item, z: Dictionary, zpos: Vector2, silent := false) -> void:
 	it.state = Item.State.PLACED
 	it.zone = z
 	it.zpos = zpos
@@ -449,10 +609,28 @@ func _place(it: Item, z: Dictionary, zpos: Vector2) -> void:
 	if it.is_wall:
 		it.set_wall_side(z["wall"])
 	it.z_index = Z_WORLD + Iso.depth(it.wpos)
+	if z.has("stack_on"):
+		# в стопке — поверх вещи, на которой стоит
+		var base := _find_item(z["stack_on"])
+		if base:
+			it.z_index = maxi(it.z_index, base.z_index + 1)
+	it.refresh_shadow()
+	if silent:
+		it.position = Iso.to_screen(it.wpos).round()
+		return
 	var t := it.new_tween()
 	t.tween_property(it, "position", Iso.to_screen(it.wpos).round(), 0.06)
 	t.tween_callback(it.squash.bind(0.2, 0.2))
-	sfx.play("place_" + it.snd)
+	_play_item_sound(it)
+	_save_state()
+
+
+# Звук вещи: особый (писк, мяч, барабан...) или по материалу; у каждой вещи
+# свой немного отличающийся тон.
+func _play_item_sound(it: Item) -> void:
+	var name := it.snd if sfx.has(it.snd) else "place_" + it.snd
+	var pitch := 1.0 + float(int(abs(hash(it.id))) % 17 - 8) * 0.012
+	sfx.play(name, 0.0, 0.04, pitch)
 
 
 func _return_home(it: Item) -> void:
@@ -462,6 +640,9 @@ func _return_home(it: Item) -> void:
 	it.wpos = it.home
 	if it.is_wall:
 		it.set_wall_side(it.home_side)
+	elif it.rot != it.home_rot and it.home_state == Item.State.PLACED:
+		it.set_rot(it.home_rot)
+	it.refresh_shadow()
 	it.z_index = Z_LOOSE if it.home_state == Item.State.LOOSE else Z_WORLD + Iso.depth(it.home)
 	sfx.play("bump", -6.0)
 	var t := it.new_tween()
@@ -518,11 +699,79 @@ func _spot_candidates(it: Item) -> Array:
 		# точное попадание важнее попадания «с допуском»: иначе край верхней
 		# полки перехватывает вещи, которые ставят на полку под ней
 		candidates.append({"zone": z, "p": p, "exact": area.has_point(p), "depth": w.x + w.y + w.z})
+	# верх вещей той же группы — тоже поверхность (стопки)
+	if it.stack != "" and not it.is_wall:
+		for base in items:
+			if base == it or base.stack != it.stack or base.state != Item.State.PLACED or _hidden_in_container(base):
+				continue
+			var sz := _stack_zone(base)
+			if it.height > sz["max_h"]:
+				continue
+			var p := screen_to_zone(sz, it.position)
+			var area := zone_area(sz)
+			if area.has_point(p):
+				candidates.append({"zone": sz, "p": p, "exact": true, "depth": p.x + p.y + sz["z"] + 0.5})
 	candidates.sort_custom(func(a, b):
 		if a["exact"] != b["exact"]:
 			return a["exact"]
 		return a["depth"] > b["depth"])
 	return candidates
+
+
+# Верх вещи как поверхность для стопки: тот же тип места, что у её зоны.
+func _stack_zone(base: Item) -> Dictionary:
+	var bz: Dictionary = base.zone
+	var area := base.foot_at(base.zpos).grow(1.0)
+	return {
+		"id": "stack:" + base.id, "tag": bz.get("tag", ""), "stack_on": base.id,
+		"x0": area.position.x, "y0": area.position.y, "x1": area.end.x, "y1": area.end.y,
+		"z": base.wpos.z + base.height, "max_h": float(bz.get("max_h", 99)) - base.height,
+		"container": bz.get("container", ""),
+	}
+
+
+func _has_on_top(it: Item) -> bool:
+	for o in items:
+		if o != it and o.state == Item.State.PLACED and o.zone.get("stack_on", "") == it.id:
+			return true
+	return false
+
+
+# ------------------------------------------------------------------ поворот (правая кнопка)
+
+func _rotate_at(mp: Vector2) -> void:
+	var it: Item = dragging
+	if it == null:
+		var t := _object_at(mp)
+		if t is Item:
+			it = t
+	if it == null or not it.can_rotate():
+		return
+	if it.state == Item.State.PLACED:
+		if _has_on_top(it):
+			it.squash(0.12, 0.15)
+			sfx.play("bump", -4.0)
+			return
+		# поворот на месте: вещь должна поместиться, иначе остаётся как была
+		var old := it.rot
+		it.set_rot(it.rot + 1)
+		var p = _free_pos(it, it.zone, it.zpos)
+		if p == null:
+			it.set_rot(old)
+			it.squash(0.12, 0.15)
+			sfx.play("bump", -4.0)
+			return
+		it.zpos = p
+		it.wpos = zone_to_world(it.zone, p)
+		it.position = Iso.to_screen(it.wpos).round()
+		it.refresh_shadow()
+		_save_state()
+	else:
+		var before := it.position
+		it.set_rot(it.rot + 1)
+		it.position = before
+	it.squash(0.12, 0.14)
+	sfx.play("pick", -2.0)
 
 
 # Ищет поверхность под предметом и свободное место на ней.
@@ -608,6 +857,12 @@ func _update_wrong_blink() -> void:
 
 func _finish() -> void:
 	level_done = true
+	# прогресс: следующая комната открыта, начнём её с коробок
+	var nxt := mini(level_index + 1, LEVELS.size() - 1)
+	save.data["max_level"] = maxi(int(save.data["max_level"]), nxt)
+	save.data["level"] = nxt
+	save.data["room_state"] = {}
+	save.save_file()
 	hint.text = ""
 	for it in items:
 		it.set_outline(false)
@@ -617,7 +872,7 @@ func _finish() -> void:
 	sfx.play("complete", 0.0, 0.0)
 	var last := level_index == LEVELS.size() - 1
 	if last:
-		banner = _make_banner("ВСЁ РАСПАКОВАНО!", "СПАСИБО ЗА ИГРУ   R - ЕЩЁ РАЗ   ESC - ВЫХОД")
+		banner = _make_banner("ВСЁ РАСПАКОВАНО!", "СПАСИБО ЗА ИГРУ   ESC - МЕНЮ")
 	else:
 		banner = _make_banner(data["done_text"], "НАЖМИ, ЧТОБЫ ПРОДОЛЖИТЬ")
 	banner.modulate.a = 0.0
@@ -630,3 +885,83 @@ func _finish() -> void:
 func _next_level() -> void:
 	waiting_next = false
 	load_level((level_index + 1) % LEVELS.size())
+	_begin_play()
+
+
+# ------------------------------------------------------------------ сохранение
+
+# Записывает расстановку текущей комнаты (вещи над коробкой — обратно в коробку).
+func _save_state() -> void:
+	if save == null or level_done:
+		return
+	var st := {"level": level_index, "boxes": [], "containers": {}, "items": {}}
+	for box in boxes:
+		var contents: Array = box.contents.duplicate()
+		if box.loose_item:
+			contents.append(box.loose_item.id)
+		st["boxes"].append({"contents": contents, "opened": box.opened, "removed": box.removed})
+	for id in containers:
+		st["containers"][id] = containers[id]["open"]
+	for it in items:
+		var placed := it.state == Item.State.PLACED or (it.state == Item.State.DRAGGED and it.home_state == Item.State.PLACED)
+		if not placed:
+			continue
+		var z: Dictionary = it.zone if it.state == Item.State.PLACED else it.home_zone
+		var zp: Vector2 = it.zpos if it.state == Item.State.PLACED else it.home_zpos
+		st["items"][it.id] = {"zone": z.get("id", ""), "zpos": [zp.x, zp.y],
+			"rot": it.rot if it.state == Item.State.PLACED else it.home_rot, "side": it.wall_side}
+	save.data["level"] = level_index
+	save.data["room_state"] = st
+	save.save_file()
+
+
+func _restore_state() -> void:
+	var st: Dictionary = save.data.get("room_state", {})
+	if st.is_empty() or int(st.get("level", -1)) != level_index:
+		return
+	for i in mini(boxes.size(), st["boxes"].size()):
+		var b: Dictionary = st["boxes"][i]
+		var box := boxes[i]
+		box.contents = b["contents"].duplicate()
+		if b["opened"]:
+			box.opened = true
+			box.set_tex(Box.TEX_OPEN, Art.BOX["anchor_open"])
+		if b["removed"]:
+			box.removed = true
+			box.hide()
+	for id in st["containers"]:
+		if containers.has(id) and st["containers"][id]:
+			containers[id]["open"] = true
+			_apply_container(id)
+	# сначала ставим вещи на зоны комнаты, потом — на другие вещи (стопки)
+	var todo: Dictionary = st["items"].duplicate()
+	for _pass in 6:
+		for id in todo.keys():
+			var e: Dictionary = todo[id]
+			var it := _find_item(id)
+			if it == null:
+				todo.erase(id)
+				continue
+			var z := {}
+			var zid: String = e["zone"]
+			if zid.begins_with("stack:"):
+				var base := _find_item(zid.substr(6))
+				if base == null or base.state != Item.State.PLACED:
+					continue
+				z = _stack_zone(base)
+			else:
+				for zz in zones:
+					if zz["id"] == zid:
+						z = zz
+			if z.is_empty():
+				todo.erase(id)
+				continue
+			it.visible = true
+			if it.is_wall:
+				it.set_wall_side(e.get("side", "R"))
+			elif it.can_rotate():
+				it.set_rot(int(e.get("rot", 0)))
+			_place(it, z, Vector2(e["zpos"][0], e["zpos"][1]), true)
+			todo.erase(id)
+	first_item_taken = not st["items"].is_empty()
+	first_item_placed = first_item_taken

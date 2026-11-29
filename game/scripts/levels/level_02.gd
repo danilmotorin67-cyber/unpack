@@ -4,6 +4,7 @@ extends RefCounted
 const DATA := {
 	"room": "bathroom",
 	"title": "ВАННАЯ",
+	"music": "music",
 	"done_text": "ВАННАЯ ГОТОВА!",
 	"items": {
 		"toothbrush_cup": {"allowed": ["sink", "mirror"], "snd": "ceramic"},
@@ -11,10 +12,10 @@ const DATA := {
 		"soap_dish": {"allowed": ["sink", "bath"], "snd": "glass"},
 		"shampoo": {"allowed": ["bath"], "snd": "plastic"},
 		"shower_gel": {"allowed": ["bath"], "snd": "plastic"},
-		"duck": {"allowed": ["bath"], "snd": "plastic"},
+		"duck": {"allowed": ["bath"], "snd": "squeak"},
 		"sponge": {"allowed": ["bath"], "snd": "soft"},
-		"towel_blue": {"allowed": ["shelf"], "snd": "soft"},
-		"towel_white": {"allowed": ["shelf"], "snd": "soft"},
+		"towel_blue": {"allowed": ["shelf"], "snd": "soft", "stack": "cloth"},
+		"towel_white": {"allowed": ["shelf"], "snd": "soft", "stack": "cloth"},
 		"toilet_paper": {"allowed": ["shelf", "toilet"], "snd": "paper"},
 		"perfume": {"allowed": ["mirror", "sink"], "snd": "glass"},
 		"cream": {"allowed": ["mirror", "sink"], "snd": "plastic"},

@@ -91,7 +91,6 @@ def chest_tex(x, y, z, face, k, nz):
 def prims():
     p = shell(floor_tex, under(wall_left_tex, stars), under(wall_right_tex, stars))
     # шторы
-    p += curtain(52, 86, 46, 76, M_CURTAIN)
     # кровать вдоль левой стены: изголовье у дальнего края
     p += [
         box(0, 62, 0, 31, 64.5, 26, M_LIGHT_WOOD, headboard_tex),
@@ -179,7 +178,9 @@ ZONES = [
     {"id": "cubby_10", "x0": 73, "x1": 84, "z": 15.2, "max_h": 13.5, **CUBBY},
     {"id": "cubby_11", "x0": 85, "x1": 96, "z": 15.2, "max_h": 13.5, **CUBBY},
     {"id": "cubby_12", "x0": 97, "x1": 107, "z": 15.2, "max_h": 13.5, **CUBBY},
-    {"id": "chest", "tag": "chest", "x0": 37, "y0": 2, "x1": 67, "y1": 15, "z": 1.5, "max_h": 14, "container": "chest"},
+    {"id": "chest", "tag": "chest", "x0": 37, "y0": 2, "x1": 67, "y1": 15, "z": 1.5, "max_h": 20, "container": "chest"},
     {"id": "shelf", "tag": "shelf", "x0": 72, "y0": 0, "x1": 108, "y1": 11, "z": 52.4, "max_h": 28},
     {"id": "table", "tag": "table", "x0": 100, "y0": 60, "x1": 120, "y1": 80, "z": 17, "max_h": 40},
 ]
+
+ANIMS = [curtain_anim(52, 86, 46, 76, M_CURTAIN)]

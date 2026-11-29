@@ -125,13 +125,7 @@ def speaker_tex(x, y, z, face, k, nz):
 def prims():
     p = shell(floor_tex, under(wall_left_tex, damask), under(wall_right_tex, damask))
     # большое растение в углу
-    p += [
-        cyl(8, 8, 5, 0, 9, M_POT),
-        sphere(8, 8, 14, 5, M_LEAF),
-        sphere(5, 11, 19, 4, M_LEAF),
-        sphere(11, 6, 20, 3.6, M_LEAF),
-        sphere(8, 8, 24, 3, M_LEAF),
-    ]
+    p.append(cyl(8, 8, 5, 0, 9, M_POT))
     # тумба под ТВ и телевизор
     p += [
         box(0, 20, 0, 18, 56, 18, M_SAGE, stand_tex),
@@ -191,7 +185,6 @@ def prims():
         box(1, 104, 14, 17, 126, 15.5, M_SAGE),
     ]
     # шторы, колонка у телевизора, пуф
-    p += curtain(62, 98, 44, 76, M_CURTAIN)
     # колонка: широкой гранью к комнате, динамики по центру грани
     p.append(box(3, 56.5, 0, 9, 66.5, 16, Mat(top="S", left="x", right="x", edge="o", hi="s"), speaker_tex))
     p.append(cyl(118, 66, 6, 0, 9, Mat(top="g", left="G", right="h", edge="H", hi="D"),
@@ -229,4 +222,19 @@ ZONES = [
     {"id": "bookshelf_1", "tag": "bookshelf", **BOOKSHELF, "z": 26, "max_h": 20},
     {"id": "bookshelf_2", "tag": "bookshelf", **BOOKSHELF, "z": 49, "max_h": 18},
     {"id": "bookshelf_top", "tag": "bookshelf", "x0": 100, "y0": 0, "x1": 140, "y1": 16, "z": 70, "max_h": 14},
+]
+
+def leaves(dx, dy):
+    """Крона большого растения, слегка сдвинутая — кадр покачивания."""
+    return [
+        sphere(8, 8, 14, 5, M_LEAF),
+        sphere(5 + dx, 11 + dy, 19, 4, M_LEAF),
+        sphere(11 + dx * 0.7, 6 + dy * 0.7, 20, 3.6, M_LEAF),
+        sphere(8 + dx * 1.4, 8 + dy * 1.4, 24, 3, M_LEAF),
+    ]
+
+
+ANIMS = [
+    curtain_anim(62, 98, 44, 76, M_CURTAIN),
+    {"id": "plant", "frames": [leaves(0, 0), leaves(0.5, -0.5), leaves(0, 0), leaves(-0.5, 0.5)], "fps": 1.8, "depth": 21},
 ]

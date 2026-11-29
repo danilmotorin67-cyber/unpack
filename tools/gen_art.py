@@ -16,10 +16,10 @@ import room_bedroom
 import room_kitchen
 import room_living
 import room_kids
-from common import FONT_DIR, ORIGIN, RD, RH, ROOT, RW, SCRIPTS, SPRITES, from_map, render_door, render_room, save
+from common import FONT_DIR, ORIGIN, RD, RH, ROOT, RW, SCRIPTS, SPRITES, from_map, render_door, render_layer, render_room, save
 from glyphs import CURSORS, GLYPHS
 from iso import PX, render_sprite
-from items import BOX_CLOSED, BOX_H, BOX_OPEN, BOX_X, BOX_Y, ITEM_SCALE, ITEMS, SMALL_ITEMS, SMALL_SCALE, WALL_FOOT, WALL_ITEMS, footprint, scaled
+from items import BOX_CLOSED, BOX_H, BOX_OPEN, BOX_X, BOX_Y, ITEM_SCALE, ITEM_SCALES, ITEMS, SMALL_ITEMS, SMALL_SCALE, rotated, WALL_FOOT, WALL_ITEMS, footprint, scaled
 from palette import rgba
 
 ROOMS = [room_kitchen, room_bathroom, room_bedroom, room_living, room_kids]
@@ -60,6 +60,38 @@ def font():
         f.write("\n".join(lines) + "\n")
 
 
+# ---------------------------------------------------------------- пар и иконка
+
+# Пар над чайником/чайником для заварки: 4 кадра, облачка поднимаются и тают.
+STEAM = [
+    ["...WW....", "..WccW...", "...WW....", ".........", ".........", "....W....", "...WcW...", "....W....", "........."],
+    [".........", "...WW....", "..WccW...", "...WW....", ".........", ".........", "....WW...", "...WccW..", "....WW..."],
+    ["....W....", ".........", "...WW....", "..WccW...", "...WW....", "....W....", ".........", "....W....", "...WcW..."],
+    ["...WcW...", "....W....", ".........", "....W....", "...WcW...", "....W....", ".........", ".........", "....W...."],
+]
+
+HEART = [
+    ".oo.oo.",
+    "oVroriO".replace("O", "o"),
+    "orrrrro",
+    ".orrro.",
+    "..oro..",
+    "...o...",
+]
+
+
+def make_icon():
+    """Иконка игры и Unpack.exe: открытая коробка с сердечком, 256×256 + .ico."""
+    box_img = Image.open(os.path.join(SPRITES, "box_open.png"))
+    heart = from_map(HEART)
+    base = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    base.alpha_composite(box_img, ((64 - box_img.width) // 2, 64 - box_img.height - 4))
+    base.alpha_composite(heart, ((64 - heart.width) // 2, 6))
+    big = base.resize((256, 256), Image.NEAREST)
+    big.save(os.path.join(ROOT, "game", "icon.png"))
+    big.save(os.path.join(ROOT, "game", "icon.ico"), sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+
+
 # ---------------------------------------------------------------- main
 
 def v2(p):
@@ -93,22 +125,26 @@ def main():
         "",
         "const ITEMS := {",
     ]
+    # каждая вещь — в четырёх поворотах (правая кнопка мыши в игре)
     for name, prims in ITEMS.items():
-        prims = scaled(prims, SMALL_SCALE if name in SMALL_ITEMS else ITEM_SCALE)
-        img, anchor = render_sprite(prims)
-        save("item_" + name, img)
-        x0, y0, x1, y1, h = footprint(prims)
-        if name in BODY_FOOT:
-            # ручки не занимают место на поверхности: след — только корпус
-            x0, y0, x1, y1, _ = footprint(prims[:1])
-        # след чуть меньше габарита: ручки и края могут нависать
-        sh = 1.5
-        x0, y0 = min(x0 + sh, -1.5), min(y0 + sh, -1.5)
-        x1, y1 = max(x1 - sh, 1.5), max(y1 - sh, 1.5)
-        out.append(
-            f'\t"{name}": {{"anchor": {v2(anchor)}, '
-            f'"foot": Rect2({num(x0)}, {num(y0)}, {num(x1 - x0)}, {num(y1 - y0)}), "h": {num(h)}}},'
-        )
+        k = ITEM_SCALES.get(name, SMALL_SCALE if name in SMALL_ITEMS else ITEM_SCALE)
+        prims = scaled(prims, k)
+        rots = []
+        h = 0
+        for r in range(4):
+            pr = rotated(prims, r)
+            img, anchor = render_sprite(pr)
+            save(f"item_{name}_{r}", img)
+            x0, y0, x1, y1, h = footprint(pr)
+            if name in BODY_FOOT:
+                # ручки не занимают место на поверхности: след — только корпус
+                x0, y0, x1, y1, _ = footprint(pr[:1])
+            # след чуть меньше габарита: ручки и края могут нависать
+            sh = 1.5
+            x0, y0 = min(x0 + sh, -1.5), min(y0 + sh, -1.5)
+            x1, y1 = max(x1 - sh, 1.5), max(y1 - sh, 1.5)
+            rots.append(f'{{"anchor": {v2(anchor)}, "foot": Rect2({num(x0)}, {num(y0)}, {num(x1 - x0)}, {num(y1 - y0)})}}')
+        out.append(f'\t"{name}": {{"rots": [{", ".join(rots)}], "h": {num(h)}}},')
     # вещи на стенах: два варианта спрайта — для левой (L) и правой (R) стены
     for name, make in WALL_ITEMS.items():
         anchors = {}
@@ -142,7 +178,10 @@ def main():
     ]
     for room in ROOMS:
         n = room.NAME
-        save(f"{n}_bg", render_room(room.prims()))
+        anims = getattr(room, "ANIMS", [])
+        room_prims = room.prims()
+        still = [pr for a in anims for pr in a["frames"][0]]
+        save(f"{n}_bg", render_room(room_prims, extra=still))
         out.append(f'\t"{n}": {{')
         out.append(f'\t\t"bg": "res://assets/sprites/{n}_bg.png",')
         out.append('\t\t"doors": {')
@@ -159,6 +198,24 @@ def main():
                 f'"closed_depth": {num(d["closed_depth"])}, "open_depth": {num(d["open_depth"])}}},'
             )
         out.append("\t\t},")
+        out.append('\t\t"anims": [')
+        for a in anims:
+            others = room_prims + [pr for o in anims if o is not a for pr in o["frames"][0]]
+            imgs = [render_layer(fr, others) for fr in a["frames"]]
+            boxes = [im.getbbox() for im in imgs]
+            x0 = min(b[0] for b in boxes) - 1
+            y0 = min(b[1] for b in boxes) - 1
+            x1 = max(b[2] for b in boxes) + 1
+            y1 = max(b[3] for b in boxes) + 1
+            paths = []
+            for i, im in enumerate(imgs):
+                save(f"{n}_{a['id']}_{i}", im.crop((x0, y0, x1, y1)))
+                paths.append(f'"res://assets/sprites/{n}_{a["id"]}_{i}.png"')
+            out.append(
+                f'\t\t\t{{"frames": [{", ".join(paths)}], "pos": {v2((x0, y0))}, '
+                f'"fps": {num(a["fps"])}, "depth": {num(a["depth"])}}},'
+            )
+        out.append("\t\t],")
         out.append('\t\t"zones": [')
         for z in room.ZONES:
             out.append(f"\t\t\t{gd_dict(z)},")
@@ -170,14 +227,11 @@ def main():
 
     for name, rows in CURSORS.items():
         save(name, from_map(rows))
+    for i, rows in enumerate(STEAM):
+        save(f"steam_{i}", from_map(rows))
+    make_icon()
     font()
 
-    icon = Image.open(os.path.join(SPRITES, "box_closed.png"))
-    s = 128 // max(icon.size)
-    icon = icon.resize((icon.width * s, icon.height * s), Image.NEAREST)
-    canvas = Image.new("RGBA", (128, 128), (0, 0, 0, 0))
-    canvas.alpha_composite(icon, ((128 - icon.width) // 2, (128 - icon.height) // 2))
-    canvas.save(os.path.join(ROOT, "game", "icon.png"))
     print("ok")
 
 

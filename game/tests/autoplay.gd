@@ -1,4 +1,6 @@
-# Автоплейтест: проходит все уровни настоящими событиями мыши и делает скриншоты.
+# Автоплейтест: через главное меню начинает игру и проходит все уровни настоящими
+# событиями мыши, делает скриншоты. Заодно проверяет поворот правой кнопкой,
+# стопки, сохранение/восстановление расстановки и меню паузы.
 # Цели для предметов подбирает через логику игры (_free_pos), поэтому заодно
 # проверяет, что на каждом уровне всё помещается. Первую вещь уровня кладёт
 # не туда — проверяет подсветку ошибки.
@@ -11,6 +13,8 @@ const SCALE := 2.0  # окно 1280×720 при вьюпорте 640×360
 var main: Node
 var out_dir := "user://"
 var failed := false
+var first_level := 0
+var stacked := 0
 
 
 func _ready() -> void:
@@ -18,20 +22,106 @@ func _ready() -> void:
 	if args.size() > 0:
 		out_dir = args[0]
 	main = load("res://scenes/main.tscn").instantiate()
+	main.save_path = "user://autotest_save.json"
+	var sp := ProjectSettings.globalize_path(main.save_path)
+	if FileAccess.file_exists(main.save_path):
+		DirAccess.remove_absolute(sp)
 	add_child(main)
+	await wait(1.0)
+	if main.menu == null:
+		fail("нет главного меню")
+		get_tree().quit(1)
+		return
+	await snap("0_menu")
+	await click(main.menu.button_center("new"))
+	await wait(0.3)
+	if main.menu != null:
+		fail("меню не закрылось после «Новая игра»")
+		get_tree().quit(1)
+		return
 	var first := 0
+	await skip_intro()
 	if args.size() > 1:
 		first = int(args[1]) - 1  # второй аргумент — с какого уровня начать (с 1)
-		await wait(0.1)
-		main.load_level(first)
-	await skip_intro()
+		main.start_level(first)
+	first_level = first
 	for level in range(first, main.LEVELS.size()):
 		await play_level(level)
 		if failed:
 			get_tree().quit(1)
 			return
+	await check_pause_menu()
+	if failed:
+		get_tree().quit(1)
+		return
+	print("stacks: %d" % stacked)
 	print("ALL OK")
 	get_tree().quit()
+
+
+# Esc открывает паузу, «Продолжить» закрывает.
+func check_pause_menu() -> void:
+	var e := InputEventKey.new()
+	e.keycode = KEY_ESCAPE
+	e.pressed = true
+	Input.parse_input_event(e)
+	await wait(0.3)
+	if main.menu == null or not main.menu.in_game:
+		return fail("Esc не открыл паузу")
+	await snap("9_pause")
+	await click(main.menu.button_center("settings"))
+	await wait(0.2)
+	await snap("9_settings")
+	await click(main.menu.button_center("back"))
+	await wait(0.2)
+	await click(main.menu.button_center("resume"))
+	await wait(0.2)
+	if main.menu != null:
+		return fail("пауза не закрылась")
+	print("pause menu OK")
+
+
+# Правая кнопка по поставленной вещи поворачивает её (если она помещается).
+func check_rotate(it) -> void:
+	var before: int = it.rot
+	var p := find_opaque(it)
+	await move(p)
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_RIGHT
+	e.pressed = true
+	e.position = p * SCALE
+	e.global_position = e.position
+	Input.parse_input_event(e)
+	await wait(0.1)
+	var up := e.duplicate()
+	up.pressed = false
+	Input.parse_input_event(up)
+	await wait(0.2)
+	if it.rot == before:
+		print("   rotate: %s не повернулся (нет места) — допустимо" % it.id)
+	else:
+		print("   rotate: %s %d -> %d" % [it.id, before, it.rot])
+	if it.state != Item.State.PLACED:
+		fail("после поворота вещь не стоит: " + it.id)
+
+
+# Сохранение посреди комнаты: перезагрузить уровень и сравнить расстановку.
+func check_save_restore() -> void:
+	var snap_before := {}
+	for it in main.items:
+		if it.state == Item.State.PLACED:
+			snap_before[it.id] = [it.zone["id"], it.zpos, it.rot]
+	main._save_state()
+	main.load_level(main.level_index, true)
+	await wait(0.3)
+	for id in snap_before:
+		var it = main._find_item(id)
+		if it.state != Item.State.PLACED:
+			return fail("после загрузки не на месте: " + id)
+		var b: Array = snap_before[id]
+		if it.zone["id"] != b[0] or it.zpos.distance_to(b[1]) > 0.01 or it.rot != b[2]:
+			return fail("после загрузки иначе: %s %s -> %s %s %d" % [id, b, it.zone["id"], it.zpos, it.rot])
+	print("save/restore OK (%d вещей)" % snap_before.size())
 
 
 # Приветственный диалог: снимок и пролистывание кликами.
@@ -72,7 +162,9 @@ func play_level(level: int) -> void:
 			return fail("не открылся контейнер " + id)
 	var wrong_item = null
 	var shot_item := true
-	for box in main.boxes:
+	var placed_count := 0
+	for box_i in main.boxes.size():
+		var box = main.boxes[box_i]
 		var bp := Iso.to_screen(box.wpos + Vector3(0, 0, 6))
 		await click(bp)
 		await wait(0.3)
@@ -89,7 +181,7 @@ func play_level(level: int) -> void:
 			print("   take ", it.id)
 			# «не туда» кладём последнюю обычную (не настенную) вещь уровня:
 			# после неё ставятся только картины, а они висят позади и не загородят её
-			var last_item: bool = box == main.boxes[-1] and not it.is_wall
+			var last_item: bool = box_i == main.boxes.size() - 1 and not it.is_wall
 			for rest_id in box.contents:
 				if not main._find_item(rest_id).is_wall:
 					last_item = false
@@ -111,6 +203,15 @@ func play_level(level: int) -> void:
 				print("   TARGET ", it.id, " хотели ", target, " встал ", it.zone["id"], " ", it.wpos)
 			if it.state != Item.State.PLACED:
 				return fail("не встал %s (цель %s)" % [it.id, target])
+			placed_count += 1
+			if level == first_level and placed_count == 4:
+				await check_rotate(it)
+				await check_save_restore()
+				if failed:
+					return
+				# после перезагрузки уровня — новые объекты
+				box = main.boxes[box_i]
+				bp = Iso.to_screen(box.wpos + Vector3(0, 0, 6))
 		await click(bp)  # убрать пустую коробку
 		await wait(0.3)
 	await wait(0.3)
@@ -139,6 +240,21 @@ func play_level(level: int) -> void:
 
 # Свободное место на подходящей (correct=true) или неподходящей поверхности.
 func find_target(it, correct: bool):
+	# если есть такая же вещь (группа стопки) на подходящем месте — ставим сверху
+	if correct and it.stack != "":
+		for base in main.items:
+			if base == it or base.stack != it.stack or base.state != Item.State.PLACED or main._hidden_in_container(base):
+				continue
+			if not it.allowed.has(base.zone.get("tag", "")):
+				continue
+			var sz: Dictionary = main._stack_zone(base)
+			if it.height > sz["max_h"]:
+				continue
+			var p = main._free_pos(it, sz, main.zone_area(sz).get_center())
+			if p != null:
+				stacked += 1
+				print("   stack: %s на %s" % [it.id, base.id])
+				return main.zone_to_world(sz, p)
 	for z in main.zones:
 		if main.containers.has(z.get("container", "")) and not main.containers[z["container"]]["open"]:
 			continue

@@ -140,10 +140,11 @@ def window(y, z, y0, y1, z0, z1, frame="W"):
     return "t" if z > zm + 1 else "T"
 
 
-def render_room(prims):
+def render_room(prims, extra=()):
+    """extra — анимированные части: в фон не рисуются, но отбрасывают тени."""
     cv = Canvas(VIEW_W, VIEW_H, ORIGIN)
     cv.add(prims)
-    cv.light()
+    cv.light(extra=extra)
     cv.finish()
     img = cv.image()
     a = np.array(img)
@@ -153,6 +154,15 @@ def render_room(prims):
     a[empty] = rgba("W")
     a[empty & shadow] = rgba("c")
     return Image.fromarray(a, "RGBA")
+
+
+def render_layer(prims, room=()):
+    """Отдельный слой (кадр анимации) во весь экран: свет и тени — с учётом комнаты."""
+    cv = Canvas(VIEW_W, VIEW_H, ORIGIN)
+    cv.add(prims)
+    cv.light(extra=room)
+    cv.finish()
+    return cv.image()
 
 
 def render_door(prims, room=()):
@@ -241,16 +251,27 @@ def weave(step=1.6):
     return tex
 
 
-def curtain(y0, y1, z0, z1, mat, gap=None, d=1.6):
+def curtain(y0, y1, z0, z1, mat, gap=None, d=1.6, phase=0.0):
     """Шторы на левой стене: две полотнища по краям окна y0..y1, карниз сверху.
-    Возвращает список примитивов."""
+    phase сдвигает складки — так получаются кадры колыхания."""
     w = 7
     out = [
         box(0, y0 - w - 2, z1 + 2, 2.2, y1 + w + 2, z1 + 3.2, M_WOOD),
-        box(0, y0 - w, z0 - 6, d, y0 + 1, z1 + 2, mat, folds(1.4, 1, 0.3, faces=(FACE_RIGHT,))),
-        box(0, y1 - 1, z0 - 6, d, y1 + w, z1 + 2, mat, folds(1.4, 1, 1.9, faces=(FACE_RIGHT,))),
+        box(0, y0 - w, z0 - 6, d, y0 + 1, z1 + 2, mat, folds(1.4, 1, 0.3 + phase, faces=(FACE_RIGHT,))),
+        box(0, y1 - 1, z0 - 6, d, y1 + w, z1 + 2, mat, folds(1.4, 1, 1.9 - phase, faces=(FACE_RIGHT,))),
     ]
     return out
+
+
+def curtain_anim(y0, y1, z0, z1, mat):
+    """Анимация штор: складки медленно «дышат» туда-обратно."""
+    phases = (0.0, 0.45, 0.9, 0.45)
+    return {
+        "id": "curtain",
+        "frames": [curtain(y0, y1, z0, z1, mat, phase=ph) for ph in phases],
+        "fps": 2.2,
+        "depth": 0,  # висят на стене: за ними ничего нет, рисуем позади вещей
+    }
 
 
 # ---------------------------------------------------------------- фактура стен

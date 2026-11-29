@@ -137,11 +137,9 @@ def prims():
     p.append(box(50, 92, 0, 56, 95, 1.8, M_SLIPPER, puff(50, 92, 56, 95, edge=0.8)))
     p.append(box(50, 97, 0, 56, 100, 1.8, M_SLIPPER, puff(50, 97, 56, 100, edge=0.8)))
     # шторы, гирлянда над столом, рюкзак у стола
-    p += curtain(44, 90, 48, 76, M_CURTAIN)
     for i in range(13):
         gx = 104 + i * 3.4
         gz = 78 - 3.2 * math.sin(math.pi * i / 12)
-        p.append(sphere(gx, 1.2, gz, 0.75, Mat(top="X", left="y", right="Y", edge="$") if i % 2 else Mat(top="V", left="i", right="r", edge="R")))
         # провод между лампочками: короткие отрезки по дуге
         if i < 12:
             for t in (0.25, 0.5, 0.75):
@@ -182,4 +180,25 @@ ZONES = [
     {"id": "wardrobe_2", "tag": "wardrobe", **WARDROBE, "z": 54, "max_h": 22},
     {"id": "desk", "tag": "desk", "x0": 106, "y0": 0, "x1": 146, "y1": 26, "z": 31, "max_h": 25},
     {"id": "shelf", "tag": "shelf", "x0": 108, "y0": 0, "x1": 144, "y1": 12, "z": 59, "max_h": 24},
+]
+
+def garland_frame(lit_odd):
+    """Лампочки гирлянды: горят то чётные, то нечётные (горящие — светлее)."""
+    warm_on = Mat(top="X", left="X", right="y", edge="Y")
+    warm_off = Mat(top="y", left="Y", right="$", edge="$")
+    pink_on = Mat(top="V", left="V", right="i", edge="r")
+    pink_off = Mat(top="i", left="r", right="R", edge="0")
+    out = []
+    for i in range(13):
+        gx = 104 + i * 3.4
+        gz = 78 - 3.2 * math.sin(math.pi * i / 12)
+        on = (i % 2 == 1) == lit_odd
+        mat = (warm_on if on else warm_off) if i % 2 else (pink_on if on else pink_off)
+        out.append(sphere(gx, 1.2, gz, 0.75, mat))
+    return out
+
+
+ANIMS = [
+    curtain_anim(44, 90, 48, 76, M_CURTAIN),
+    {"id": "garland", "frames": [garland_frame(True), garland_frame(False)], "fps": 1.6, "depth": 2},
 ]

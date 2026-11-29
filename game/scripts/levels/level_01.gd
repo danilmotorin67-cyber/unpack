@@ -2,16 +2,21 @@
 # Геометрия комнаты, поверхности и дверцы генерируются вместе с артом
 # (tools/room_kitchen.py -> scripts/art_data.gd). Здесь — правила и коробки.
 #   allowed — на какие типы мест (tag зоны) предмет ставить правильно
-#   snd     — материал: звук, когда предмет ставят
+#   snd     — звук, когда предмет ставят: материал (wood, ceramic...) или особый звук
+#             (squeak, bounce, drum, beep, bell, page, rattle, chime)
+#   stack   — группа для стопок: вещь можно поставить на другую вещь той же
+#             группы (тарелки, книги, одежда...)
+#   music   — фоновая тема комнаты: music, music_evening, music_play
 extends RefCounted
 
 const DATA := {
 	"room": "kitchen",
 	"title": "КУХНЯ",
+	"music": "music",
 	"done_text": "КУХНЯ ГОТОВА!",
 	"items": {
-		"plates": {"allowed": ["shelf"], "snd": "ceramic"},
-		"bowl": {"allowed": ["shelf"], "snd": "ceramic"},
+		"plates": {"allowed": ["shelf"], "snd": "ceramic", "stack": "dishes"},
+		"bowl": {"allowed": ["shelf"], "snd": "ceramic", "stack": "dishes"},
 		"mug_yellow": {"allowed": ["shelf"], "snd": "ceramic"},
 		"mug_blue": {"allowed": ["shelf"], "snd": "ceramic"},
 		"glass": {"allowed": ["shelf"], "snd": "glass"},

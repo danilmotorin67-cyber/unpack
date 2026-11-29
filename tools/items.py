@@ -143,7 +143,7 @@ def band_tex(z0, z1, left, right):
 
 def tube_tex(x, y, z, face, k, nz):
     if x > 1.6:
-        return {FACE_TOP: "i", FACE_LEFT: "r", FACE_RIGHT: "R"}[face]
+        return tint(k, "r")
     return None
 
 
@@ -337,10 +337,13 @@ ITEMS.update({
 ITEM_SCALE = 1.7
 # мелкие вещи рисуем крупнее, иначе на них не хватает пикселей
 SMALL_SCALE = 2.3
+# отдельный масштаб для отдельных вещей
+ITEM_SCALES = {"teddy_bear": 2.0}
 SMALL_ITEMS = {
     "remote", "candles", "spices", "soap", "perfume", "cream", "toothpaste",
     "pencil_cup", "photo_frame", "headphones", "alarm_clock", "cheese", "duck",
     "sponge", "cactus", "hairbrush", "soap_dish", "shower_gel", "shampoo", "glass",
+    "crayons", "toy_car", "night_light",
 }
 
 
@@ -352,6 +355,49 @@ def scaled(prims, k):
         tex = pr.tex
         if tex is not None:
             tex = (lambda t: lambda x, y, z, f, key, nz: t(x / k, y / k, z / k, f, key, nz))(tex)
+        out.append(Prim(pr.kind, pr.mat, tex, **q))
+    return out
+
+
+FACE_BACK = 3  # задняя грань, которая после поворота смотрит на игрока
+
+
+def _rot(x, y, r):
+    """Поворот точки на r четвертей оборота вокруг вертикальной оси."""
+    for _ in range(r % 4):
+        x, y = -y, x
+    return x, y
+
+
+def rotated(prims, r):
+    """Модель, повёрнутая на r × 90°. Текстуры получают координаты и грань
+    в исходной системе (задние грани — FACE_BACK)."""
+    if r % 4 == 0:
+        return prims
+    # какой исходной грани соответствует видимая грань после поворота
+    face_map = {}
+    for face, (nx, ny) in ((FACE_RIGHT, (1, 0)), (FACE_LEFT, (0, 1))):
+        ox, oy = _rot(nx, ny, -r % 4)
+        face_map[face] = FACE_RIGHT if (ox, oy) == (1, 0) else FACE_LEFT if (ox, oy) == (0, 1) else FACE_BACK
+    out = []
+    for pr in prims:
+        q = dict(pr.p)
+        if pr.kind == "box":
+            xs, ys = [], []
+            for X in (q["x0"], q["x1"]):
+                for Y in (q["y0"], q["y1"]):
+                    a, b = _rot(X, Y, r)
+                    xs.append(a)
+                    ys.append(b)
+            q.update(x0=min(xs), x1=max(xs), y0=min(ys), y1=max(ys))
+        else:
+            q["cx"], q["cy"] = _rot(q["cx"], q["cy"], r)
+        tex = pr.tex
+        if tex is not None:
+            def wrap(x, y, z, f, k, nz, t=tex):
+                ox, oy = _rot(x, y, -r % 4)
+                return t(ox, oy, z, face_map.get(f, f), k, nz)
+            tex = wrap
         out.append(Prim(pr.kind, pr.mat, tex, **q))
     return out
 
@@ -639,6 +685,45 @@ def teddy_head_tex(x, y, z, face, k, nz):
     return None
 
 
+def teddy():
+    """Мишка лицом к игроку (по диагонали +x+y): крупная голова, мордочка,
+    уши со светлой серединкой, животик, лапки, бантик."""
+    d = (0.7071, 0.7071)      # «вперёд»
+    q = (-0.7071, 0.7071)     # «вбок»
+    I_MUZZLE = Mat(top="Q", left="q", right="f", edge="p")
+    I_BOW = Mat(top="i", left="r", right="R", edge="0", gloss=True)
+
+    def at(f, s, z):
+        return d[0] * f + q[0] * s, d[1] * f + q[1] * s, z
+
+    def belly(x, y, z, face, k, nz):
+        fwd = x * d[0] + y * d[1]
+        side = x * q[0] + y * q[1]
+        if fwd > 1.3 and side * side + (z - 2.1) ** 2 < 1.4:
+            return tint(k, "q")
+        return None
+
+    def ear_tex(x, y, z, face, k, nz):
+        fwd = x * d[0] + y * d[1]
+        return tint(k, "q") if fwd > 0.25 else None
+
+    out = [sphere(*at(0, 0, 2.2), 2.0, I_TEDDY, belly)]
+    for s_ in (-1.2, 1.2):
+        out.append(sphere(*at(1.3, s_, 0.9), 0.9, I_TEDDY, lambda x, y, z, f, k, nz: tint(k, "q") if (x * d[0] + y * d[1]) > 1.85 else None))
+        out.append(sphere(*at(0.6, s_ * 1.6, 2.9), 0.75, I_TEDDY))
+    out.append(sphere(*at(0.2, 0, 5.9), 1.9, I_TEDDY))
+    for s_ in (-1.35, 1.35):
+        out.append(sphere(*at(0.0, s_, 7.5), 0.72, I_TEDDY, ear_tex))
+    out.append(sphere(*at(1.65, 0, 5.4), 0.8, I_MUZZLE))
+    out.append(sphere(*at(2.3, 0, 5.75), 0.32, I_DARK))
+    for s_ in (-0.62, 0.62):
+        out.append(sphere(*at(1.92, s_, 6.5), 0.32, I_DARK))
+    out.append(sphere(*at(1.35, 0, 4.05), 0.42, I_BOW))
+    for s_ in (-0.68, 0.68):
+        out.append(sphere(*at(1.2, s_, 4.1), 0.4, I_BOW))
+    return out
+
+
 def block_tex(color):
     def tex(x, y, z, face, k, nz):
         k = tint(k, color)
@@ -739,14 +824,7 @@ def star_poster_tex(u, v):
 
 
 ITEMS.update({
-    "teddy_bear": [
-        sphere(0, 0, 2.2, 2.2, I_TEDDY),
-        sphere(-1.2, 1.6, 0.9, 0.9, I_TEDDY), sphere(1.2, 1.6, 0.9, 0.9, I_TEDDY),
-        sphere(-2, 0.6, 2.8, 0.8, I_TEDDY), sphere(2, 0.6, 2.8, 0.8, I_TEDDY),
-        sphere(0, 0.3, 5, 1.7, I_TEDDY, teddy_head_tex),
-        sphere(-1.2, 0, 6.4, 0.6, I_TEDDY), sphere(1.2, 0, 6.4, 0.6, I_TEDDY),
-        sphere(0, 1.7, 4.6, 0.6, Mat(top="Q", left="q", right="f", edge="p")),
-    ],
+    "teddy_bear": teddy(),
     "blocks": [
         box(-2.6, -1.2, 0, -0.2, 1.2, 2.4, I_TERRA, block_tex("r")),
         box(0.2, -1.2, 0, 2.6, 1.2, 2.4, I_BLUE, block_tex("L")),
