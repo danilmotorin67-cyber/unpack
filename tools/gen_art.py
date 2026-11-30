@@ -19,7 +19,7 @@ import room_kids
 from common import FONT_DIR, ORIGIN, RD, RH, ROOT, RW, SCRIPTS, SPRITES, from_map, render_door, render_layer, render_room, save
 from glyphs import CURSORS, GLYPHS
 from iso import PX, render_sprite
-from items import BOX_CLOSED, BOX_H, BOX_OPEN, BOX_X, BOX_Y, ITEM_SCALE, ITEM_SCALES, ITEMS, SMALL_ITEMS, SMALL_SCALE, rotated, WALL_FOOT, WALL_ITEMS, footprint, scaled
+from items import BOX_CLOSED, BOX_H, BOX_OPEN, BOX_X, BOX_Y, ITEMS, WALL_FOOT, WALL_ITEMS, footprint, item_scale, rotated, scaled, wall_scale
 from palette import rgba
 
 ROOMS = [room_kitchen, room_bathroom, room_bedroom, room_living, room_kids]
@@ -127,8 +127,8 @@ def main():
     ]
     # каждая вещь — в четырёх поворотах (правая кнопка мыши в игре)
     for name, prims in ITEMS.items():
-        k = ITEM_SCALES.get(name, SMALL_SCALE if name in SMALL_ITEMS else ITEM_SCALE)
-        prims = scaled(prims, k)
+        # реальный размер вещи (см. REAL_CM в items.py)
+        prims = scaled(prims, item_scale(name))
         rots = []
         h = 0
         for r in range(4):
@@ -149,9 +149,9 @@ def main():
     for name, make in WALL_ITEMS.items():
         anchors = {}
         for side in ("L", "R"):
-            img, anchors[side] = render_sprite(scaled(make(side), ITEM_SCALE))
+            img, anchors[side] = render_sprite(scaled(make(side), wall_scale(name)))
             save(f"item_{name}_{side.lower()}", img)
-        u0, v0, u1, v1 = (c * ITEM_SCALE for c in WALL_FOOT[name])
+        u0, v0, u1, v1 = (c * wall_scale(name) for c in WALL_FOOT[name])
         out.append(
             f'\t"{name}": {{"wall": true, "anchor_l": {v2(anchors["L"])}, "anchor_r": {v2(anchors["R"])}, '
             f'"foot": Rect2({num(u0)}, {num(v0)}, {num(u1 - u0)}, {num(v1 - v0)}), "h": 0}},'

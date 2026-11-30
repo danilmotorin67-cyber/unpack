@@ -6,10 +6,12 @@ from iso import Prim
 
 
 def plates_tex(x, y, z, face, k, nz):
+    # у каждой тарелки — углубление в центре и голубой кантик по краю
     if face == FACE_TOP:
-        return "c" if math.hypot(x, y) < 2.8 else "W"
-    if (z % 1.07) < 0.3:
-        return "k"
+        r = math.hypot(x, y)
+        if r > 4.0:
+            return tint(k, "l")
+        return "c" if r < 2.6 else None
     return None
 
 
@@ -42,8 +44,8 @@ def soap_tex(x, y, z, face, k, nz):
 
 
 def milk_tex(x, y, z, face, k, nz):
-    if face != FACE_TOP and 2.2 < z < 4.4:
-        return "l" if face == FACE_LEFT else "L"
+    if face != FACE_TOP and 2.6 < z < 5.0:
+        return tint(k, "l")
     return None
 
 
@@ -52,6 +54,44 @@ def cheese_tex(x, y, z, face, k, nz):
         if (x - hx) ** 2 + (y - hy) ** 2 + (z - hz) ** 2 < 0.45:
             return "Y" if face == FACE_TOP else "n"
     return None
+
+
+def sneaker(cy):
+    """Кроссовок носком к +x: белая подошва, верх, высокая пятка, шнуровка,
+    терракотовая полоска сбоку."""
+    I_SOLE = Mat(top="W", left="c", right="C", edge="K")
+    I_UPPER = Mat(top="c", left="C", right="k", edge="K")
+
+    def side(x, y, z, face, k, nz):
+        if face == FACE_LEFT and 0.9 < z < 1.5 and -2.2 < x < 1.6:
+            return tint(k, "r")
+        if face == FACE_TOP and -0.6 < x < 1.4 and abs(y - cy) < 0.45 and (x * 2.5) % 1 < 0.45:
+            return "K"
+        return None
+
+    return [
+        box(-3, cy - 0.85, 0, 2.6, cy + 0.85, 0.5, I_SOLE),
+        box(-3, cy - 0.8, 0.5, 2.3, cy + 0.8, 1.7, I_UPPER, side),
+        cyl(2.0, cy, 0.8, 0.5, 1.5, I_UPPER),
+        box(-3, cy - 0.8, 1.7, -0.9, cy + 0.8, 2.8, I_UPPER),
+    ]
+
+
+def headphones():
+    """Наушники лежат на боку: две чашки с мягкими амбушюрами и дуга
+    оголовья (терракотовая подушечка сверху)."""
+    I_PAD = Mat(top="m", left="d", right="o", edge="o")
+    out = []
+    for cy in (-2.3, 2.3):
+        out.append(cyl(0, cy, 1.25, 0, 1.0, I_DARK))
+        out.append(cyl(0, cy, 1.0, 1.0, 1.5, I_PAD))
+    for i in range(11):
+        a = math.pi * i / 10
+        y = -2.3 * math.cos(a)
+        z = 1.2 + 2.6 * math.sin(a)
+        mat = I_TERRA if 3 <= i <= 7 else I_DARK
+        out.append(box(-0.45, y - 0.42, z - 0.32, 0.45, y + 0.42, z + 0.32, mat))
+    return out
 
 
 def handle(y0, y1, z0, z1, mat, t=0.5):
@@ -63,10 +103,11 @@ def handle(y0, y1, z0, z1, mat, t=0.5):
 
 
 ITEMS = {
-    "plates": [cyl(0, 0, 4.5, 0, 3.2, I_WHITE, plates_tex)],
+    "plates": [cyl(0, 0, 3.6, i * 0.85, i * 0.85 + 0.25, I_WHITE) for i in range(4)]
+    + [cyl(0, 0, 4.5, i * 0.85 + 0.25, i * 0.85 + 0.7, I_WHITE, plates_tex) for i in range(4)],
     "bowl": [sphere(0, 0, 4.2, 4.2, I_BLUE, bowl_tex, zmax=4.2)],
-    "mug_yellow": [cyl(0, 0, 2.5, 0, 5.5, I_OCHRE, cup_top(1.8, "u"))] + handle(2.4, 3.9, 1.5, 4.5, I_OCHRE),
-    "mug_blue": [cyl(0, 0, 2.5, 0, 5.5, I_BLUE, cup_top(1.8, "u"))] + handle(2.4, 3.9, 1.5, 4.5, I_BLUE),
+    "mug_yellow": [cyl(0, 0, 2.2, 0, 5.8, I_OCHRE, cup_top(1.6, "u"))] + handle(2.1, 3.3, 1.6, 4.6, I_OCHRE),
+    "mug_blue": [cyl(0, 0, 2.2, 0, 5.8, I_BLUE, cup_top(1.6, "u"))] + handle(2.1, 3.3, 1.6, 4.6, I_BLUE),
     "glass": [cyl(0, 0, 1.9, 0, 5, I_GLASS, cup_top(1.3, "t"))],
     "pot": [
         cyl(0, 0, 4.5, 0, 5, I_METAL),
@@ -92,9 +133,10 @@ ITEMS = {
     "cutting_board": [box(-5, -3.5, 0, 5, 3.5, 1.3, I_WOOD, board_tex), box(5, -1.2, 0, 7.5, 1.2, 1.3, I_WOOD, board_tex)],
     "knife_block": [
         box(-2, -2.6, 0, 2, 2.6, 6, I_WOOD),
-        box(-1.6, -1.6, 6, -0.6, -0.6, 8.6, I_DARK),
-        box(-0.5, -0.5, 6, 0.5, 0.5, 8.1, I_DARK),
-        box(0.6, 0.6, 6, 1.6, 1.6, 7.6, I_DARK),
+        # рукоятки разнесены поперёк взгляда (1, -1), чтобы на экране не сливались
+        box(-1.6, 0.8, 6, -0.8, 1.6, 9.0, I_DARK),
+        box(-0.4, -0.4, 6, 0.4, 0.4, 8.4, I_DARK),
+        box(0.8, -1.6, 6, 1.6, -0.8, 7.8, I_DARK),
     ],
     "soap": [
         box(-1.2, -1.2, 0, 1.2, 1.2, 5, I_GREEN, soap_tex),
@@ -112,9 +154,9 @@ ITEMS = {
         sphere(0.2, 0.2, 8.8, 1.1, I_GREEN),
     ],
     "milk": [
-        box(-1.6, -1.6, 0, 1.6, 1.6, 6.5, I_WHITE, milk_tex),
-        box(-1.6, -0.5, 6.5, 1.6, 0.5, 7.6, I_WHITE),
-        cyl(0.7, 1.0, 0.5, 6.4, 7.2, I_BLUE),
+        box(-1.3, -1.3, 0, 1.3, 1.3, 7.6, I_WHITE, milk_tex),
+        box(-1.3, -0.45, 7.6, 1.3, 0.45, 8.7, I_WHITE),
+        cyl(0.55, 0.8, 0.45, 7.5, 8.3, I_BLUE),
     ],
     "cheese": [box(-2.6, -1.6, 0, 2.6, 1.6, 2.6, I_OCHRE, cheese_tex)],
     "spices": [
@@ -131,6 +173,33 @@ ITEMS = {
 I_CREAM = Mat(top="W", left="c", right="k", edge="K")
 I_SPONGE = Mat(top="y", left="Y", right="$", edge="o")
 I_SILVER = Mat(top="s", left="S", right="x", edge="o", hi="W", gloss=True)
+
+
+def bunny():
+    """Плюшевый зайка лицом к игроку: длинные ушки с розовой серединкой,
+    глазки, розовый носик, лапки."""
+    d = (0.7071, 0.7071)
+    q = (-0.7071, 0.7071)
+    I_PINKNOSE = Mat(top="_", left="*", right="^", edge="~")
+
+    def at(f, s, z):
+        return d[0] * f + q[0] * s, d[1] * f + q[1] * s, z
+
+    def ear_tex(x, y, z, face, k, nz):
+        return tint(k, "*") if (x * d[0] + y * d[1]) > 0.35 else None
+
+    out = [sphere(*at(0, 0, 2.0), 1.9, I_CREAM)]
+    for s_ in (-1.1, 1.1):
+        out.append(sphere(*at(1.25, s_, 0.8), 0.8, I_CREAM))
+        out.append(sphere(*at(0.7, s_ * 1.5, 2.6), 0.65, I_CREAM))
+    out.append(sphere(*at(0.2, 0, 5.0), 1.6, I_CREAM))
+    for s_ in (-0.6, 0.6):
+        for i in range(5):
+            out.append(sphere(*at(0.15, s_ * (1 + i * 0.12), 6.3 + i * 0.75), 0.55, I_CREAM, ear_tex))
+    out.append(sphere(*at(1.75, 0, 4.75), 0.3, I_PINKNOSE))
+    for s_ in (-0.55, 0.55):
+        out.append(sphere(*at(1.5, s_, 5.45), 0.26, I_DARK))
+    return out
 
 
 def band_tex(z0, z1, left, right):
@@ -246,9 +315,12 @@ ITEMS.update({
         cyl(0, 0, 0.9, 5, 6.3, I_DARK),
     ],
     "duck": [
-        sphere(0, 0, 1.6, 1.7, I_OCHRE),
-        sphere(0, 0.9, 3.5, 1.1, I_OCHRE),
-        box(-0.4, 1.7, 3.1, 0.4, 2.6, 3.6, I_TERRA),
+        sphere(0, 0, 1.5, 1.6, I_OCHRE),
+        sphere(-1.05, -1.05, 2.1, 0.7, I_OCHRE),
+        sphere(0.75, 0.75, 3.3, 1.05, I_OCHRE),
+        box(1.35, 1.35, 2.95, 2.25, 2.25, 3.35, I_TERRA),
+        sphere(1.25, 0.5, 3.7, 0.24, I_DARK),
+        sphere(0.5, 1.25, 3.7, 0.24, I_DARK),
     ],
     "sponge": [
         box(-2, -1.3, 0, 2, 1.3, 1.6, I_SPONGE, sponge_tex),
@@ -278,12 +350,7 @@ ITEMS.update({
         box(0.8, -1, 1, 3.2, 1, 1.5, I_DARK),
     ],
     # спальня
-    "bunny": [
-        sphere(0, 0, 2, 2, I_CREAM),
-        sphere(0, 0.3, 4.6, 1.5, I_CREAM),
-        box(-0.9, -0.1, 5.6, -0.2, 0.5, 8, I_CREAM),
-        box(0.2, -0.1, 5.6, 0.9, 0.5, 8, I_CREAM),
-    ],
+    "bunny": bunny(),
     "lamp": [
         cyl(0, 0, 1.5, 0, 0.8, I_WOOD),
         cyl(0, 0, 0.35, 0.8, 5, I_DARK),
@@ -309,12 +376,7 @@ ITEMS.update({
     "sweater": [box(-3, -2.5, 0, 3, 2.5, 1.8, I_TERRA, chain(knit_tex, puff(-3, -2.5, 3, 2.5, 0, 1.8, edge=1.0)))],
     "jeans": [box(-3, -2.5, 0, 3, 2.5, 1.4, I_BLUE, chain(fold_tex("z"), puff(-3, -2.5, 3, 2.5, 0, 1.4, edge=1.0), wrinkles(2.5)))],
     "tshirt": [box(-3, -2.5, 0, 3, 2.5, 1, I_CREAM, chain(tshirt_tex, puff(-3, -2.5, 3, 2.5, 0, 1, edge=1.0), wrinkles(2.5)))],
-    "sneakers": [
-        box(-3, -2.2, 0, 2.5, -0.4, 1.5, I_CREAM, band_tex(-1, 0.4, "k", "K")),
-        box(-3, 0.4, 0, 2.5, 2.2, 1.5, I_CREAM, band_tex(-1, 0.4, "k", "K")),
-        box(-3, -2.2, 1.5, -0.5, -0.4, 2.6, I_CREAM),
-        box(-3, 0.4, 1.5, -0.5, 2.2, 2.6, I_CREAM),
-    ],
+    "sneakers": sneaker(-1.35) + sneaker(1.35),
     "photo_frame": [
         box(-1.8, -0.4, 0, 1.8, 0.4, 3.2, I_WOOD, frame_tex),
         box(-0.4, -1.4, 0, 0.4, -0.4, 1.8, I_WOOD),
@@ -324,27 +386,11 @@ ITEMS.update({
         cyl(0, 0, 0.3, 0.6, 1.8, I_DARK),
         sphere(0, 0, 3.6, 2, I_BLUE, globe_tex),
     ],
-    "headphones": [
-        cyl(0, -2.1, 1.1, 0, 1.6, I_DARK),
-        cyl(0, 2.1, 1.1, 0, 1.6, I_DARK),
-        box(-0.4, -2.4, 1.6, 0.4, -1.8, 3.6, I_DARK),
-        box(-0.4, 1.8, 1.6, 0.4, 2.4, 3.6, I_DARK),
-        box(-0.4, -2.4, 3.6, 0.4, 2.4, 4.2, I_TERRA),
-    ],
+    "headphones": headphones(),
 })
 
 
-ITEM_SCALE = 1.7
-# мелкие вещи рисуем крупнее, иначе на них не хватает пикселей
-SMALL_SCALE = 2.3
-# отдельный масштаб для отдельных вещей
-ITEM_SCALES = {"teddy_bear": 2.0}
-SMALL_ITEMS = {
-    "remote", "candles", "spices", "soap", "perfume", "cream", "toothpaste",
-    "pencil_cup", "photo_frame", "headphones", "alarm_clock", "cheese", "duck",
-    "sponge", "cactus", "hairbrush", "soap_dish", "shower_gel", "shampoo", "glass",
-    "crayons", "toy_car", "night_light",
-}
+
 
 
 def scaled(prims, k):
@@ -891,3 +937,73 @@ WALL_FOOT.update({
     "kid_drawing": (-4, -3, 4, 3),
     "star_poster": (-3.5, -5, 3.5, 5),
 })
+
+
+# ---------------------------------------------------------------- реальные размеры
+#
+# Масштаб комнаты: 1 единица мира ≈ 2,3 см (столешница 39 ед. = 90 см,
+# холодильник 80 ед. = 184 см). Для каждой вещи задан реальный размер в см
+# по одной оси: "h" — высота, "w" — наибольший размер в плане (длина/диаметр).
+# Все вещи увеличены одинаково (READABILITY) — ради читаемости пикселей, —
+# Мелочь чуть увеличена ради читаемости пикселей, крупные вещи — настоящего
+# размера (см. shown_cm), поэтому относительно мебели и друг друга всё
+# в правильных пропорциях, а порядок размеров не нарушается.
+
+CM_PER_UNIT = 2.3
+
+
+def shown_cm(real):
+    """Размер на экране в «сантиметрах комнаты»: мелочь (7–10 см) ×1,6–1,7,
+    20 см ×1,4, 30 см ×1,2, от 40 см — без увеличения. Функция растущая."""
+    if real >= 40:
+        return real
+    return real * (1.8 - 0.02 * real)
+
+REAL_CM = {
+    # кухня
+    "plates": ("w", 26), "bowl": ("w", 16), "mug_yellow": ("h", 10), "mug_blue": ("h", 10),
+    "glass": ("h", 12), "pot": ("w", 30), "pan": ("w", 45), "kettle": ("h", 22),
+    "cutting_board": ("w", 38), "knife_block": ("h", 30), "soap": ("h", 20), "plant": ("h", 25),
+    "milk": ("h", 24), "cheese": ("w", 12), "spices": ("h", 10),
+    # ванная
+    "toothbrush_cup": ("h", 19), "toothpaste": ("w", 18), "soap_dish": ("w", 12),
+    "shampoo": ("h", 22), "shower_gel": ("h", 20), "duck": ("h", 9), "sponge": ("w", 13),
+    "towel_blue": ("w", 32), "towel_white": ("w", 32), "toilet_paper": ("h", 10),
+    "perfume": ("h", 12), "cream": ("w", 7), "cactus": ("h", 16), "hairbrush": ("w", 22),
+    # спальня
+    "bunny": ("h", 30), "lamp": ("h", 40), "alarm_clock": ("h", 12), "book_red": ("w", 24),
+    "book_blue": ("w", 24), "laptop": ("w", 33), "pencil_cup": ("h", 16), "sweater": ("w", 32),
+    "jeans": ("w", 32), "tshirt": ("w", 30), "sneakers": ("w", 28), "photo_frame": ("h", 15),
+    "globe": ("h", 30), "headphones": ("w", 18),
+    # гостиная
+    "cushion_terra": ("w", 45), "cushion_blue": ("w", 45), "throw_blanket": ("w", 40),
+    "teapot": ("h", 15), "remote": ("w", 18), "vase": ("h", 35), "books_row": ("h", 24),
+    "vinyl_stack": ("w", 31), "board_game": ("w", 30), "candles": ("h", 15),
+    # детская
+    "teddy_bear": ("h", 35), "blocks": ("h", 11), "toy_car": ("w", 15), "ball": ("w", 20),
+    "crayons": ("w", 12), "sketchbook": ("w", 30), "picture_books": ("w", 25),
+    "night_light": ("h", 15), "piggy_bank": ("w", 15), "robot": ("h", 25),
+    "ring_pyramid": ("h", 20), "drum": ("w", 25), "toy_rocket": ("h", 25),
+}
+
+# вещи на стенах: (ось, см) — "w" ширина, "h" высота
+REAL_CM_WALL = {
+    "painting_landscape": ("w", 50), "painting_flowers": ("h", 40), "wall_clock": ("w", 30),
+    "mirror_round": ("w", 45), "poster": ("h", 60), "painting_small": ("h", 25),
+    "kid_drawing": ("w", 30), "star_poster": ("h", 40),
+}
+
+
+def item_scale(name):
+    """Во сколько раз увеличить модель, чтобы вещь была размера shown_cm(реальный)."""
+    axis, cm = REAL_CM[name]
+    x0, y0, x1, y1, h = footprint(ITEMS[name])
+    model = h if axis == "h" else max(x1 - x0, y1 - y0)
+    return shown_cm(cm) / CM_PER_UNIT / model
+
+
+def wall_scale(name):
+    axis, cm = REAL_CM_WALL[name]
+    u0, v0, u1, v1 = WALL_FOOT[name]
+    model = (v1 - v0) if axis == "h" else (u1 - u0)
+    return shown_cm(cm) / CM_PER_UNIT / model
